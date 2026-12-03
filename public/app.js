@@ -52,8 +52,19 @@ async function refreshState() {
   $('#count-inbox').textContent = s.counts.inbox || '';
   $('#count-archived').textContent = '';
   document.title = s.counts.inbox ? `(${s.counts.inbox}) ai-notifier` : 'ai-notifier';
+  renderNext();
   if (state.view === 'jobs') renderJobs();
 }
+
+function renderNext() {
+  const next = state.jobs.filter(j => j.nextRun).sort((a, b) => a.nextRun.localeCompare(b.nextRun))[0];
+  if (!next) { $('#hud-next').textContent = ''; return; }
+  const ms = Math.max(0, new Date(next.nextRun) - Date.now());
+  const h = Math.floor(ms / 3600_000), m = Math.floor(ms / 60_000) % 60, sec = Math.floor(ms / 1000) % 60;
+  const t = `${h ? `${h}h ` : ''}${String(m).padStart(2, '0')}m ${String(sec).padStart(2, '0')}s`;
+  $('#hud-next').innerHTML = `NEXT ▸ ${esc(next.name)} <b>T−${t}</b>`;
+}
+setInterval(renderNext, 1000);
 
 async function refreshFindings() {
   if (state.view === 'jobs') return;
@@ -83,7 +94,8 @@ function renderFinding(f, idx) {
     f.status !== 'inbox' ? `<span>${esc(f.status)}${f.resolution ? `: ${esc(f.resolution)}` : ''}</span>` : '',
     f.run_id ? `<a href="#" data-run="${f.run_id}">run #${f.run_id}</a>` : '',
   ].filter(Boolean).join('');
-  return `<div class="finding sev-${esc(f.severity)}${idx === state.focus ? ' focused' : ''}" data-id="${f.id}" data-idx="${idx}" tabindex="-1">
+  return `<div class="finding frame sev-${esc(f.severity)}${idx === state.focus ? ' focused' : ''}" data-id="${f.id}" data-idx="${idx}" tabindex="-1">
+    <span class="rail"></span>
     <div class="finding-head"><div class="finding-title">${title}</div><div class="finding-actions">${findingActions(f)}</div></div>
     <div class="meta">${extra}</div>
     ${f.body ? `<div class="body">${md(f.body)}</div>` : ''}
@@ -99,7 +111,7 @@ function renderFindings() {
     return;
   }
   tb.innerHTML = state.view === 'inbox'
-    ? `<span>${state.findings.length} item${state.findings.length > 1 ? 's' : ''} · keys: j/k move, o open, e archive, d dismiss</span>`
+    ? `<span>${state.findings.length} item${state.findings.length > 1 ? 's' : ''}</span><span class="spacer"></span><span><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> open · <kbd>e</kbd> archive · <kbd>d</kbd> dismiss</span>`
     : `<span>${state.findings.length} item${state.findings.length > 1 ? 's' : ''}</span>`;
   // Group by job, keeping the overall recency order of groups.
   const groups = new Map();
@@ -164,7 +176,7 @@ async function renderJobs() {
     const lastTxt = j.running ? '<span class="status running">running…</span>'
       : last ? `last <span class="status ${esc(last.status)}">${esc(last.status)}</span> ${ago(last.finished_at || last.started_at)}${last.cost_usd != null ? ` · $${last.cost_usd.toFixed(2)}` : ''}` : 'never run';
     const runs = runsByJob[j.id];
-    return `<div class="job" data-job="${esc(j.id)}">
+    return `<div class="job frame" data-job="${esc(j.id)}">
       <div class="job-head">
         <h3>${esc(j.name)}</h3>
         <button class="ghost" data-toggle-runs>${openRuns.has(j.id) ? 'Hide runs' : 'Runs'}</button>
