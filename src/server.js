@@ -99,6 +99,7 @@ function serveStatic(req, res, pathname) {
 }
 
 const FINDING_STATUSES = new Set(['inbox', 'dismissed', 'archived', 'resolved']);
+const MAX_SNOOZE_MS = 30 * 86400_000;
 
 async function handleApi(req, res, url) {
   const { pathname } = url;
@@ -120,7 +121,7 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && pathname === '/api/findings') {
     const status = url.searchParams.get('status') || 'inbox';
-    if (!FINDING_STATUSES.has(status)) return send(res, 400, { error: 'bad status' });
+    if (!FINDING_STATUSES.has(status) && status !== 'snoozed') return send(res, 400, { error: 'bad status' });
     return send(res, 200, store.listFindings({ status, jobId: url.searchParams.get('job') || undefined }));
   }
 
@@ -139,6 +140,17 @@ async function handleApi(req, res, url) {
   if (req.method !== 'POST') return send(res, 404, { error: 'not found' });
   if (!(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, { error: 'JSON required' });
   const body = await readJson(req);
+
+  if ((match = m(/^\/api\/findings\/(\d+)\/snooze$/))) {
+    const until = new Date(body.until);
+    const ms = until - Date.now();
+    if (!(ms > 0 && ms <= MAX_SNOOZE_MS)) return send(res, 400, { error: 'until must be a time within the next 30 days' });
+    const f = store.getFinding(Number(match[1]));
+    if (!f || f.status !== 'inbox') return send(res, 404, { error: 'not in inbox' });
+    store.snooze(f.id, until.toISOString());
+    broadcast({ type: 'findings-changed' });
+    return send(res, 200, { ok: true, until: until.toISOString() });
+  }
 
   if ((match = m(/^\/api\/findings\/(\d+)$/))) {
     if (!FINDING_STATUSES.has(body.status)) return send(res, 400, { error: 'bad status' });
@@ -191,7 +203,7 @@ function handleAgent(req, res, pathname, body) {
     return send(res, 200, { ...r, source: caller.jobId });
   }
   if (pathname === '/api/agent/findings' && req.method === 'GET') {
-    const rows = store.listFindings({ status: 'inbox', jobId: caller.jobId })
+    const rows = store.listFindings({ status: 'inbox', jobId: caller.jobId, includeSnoozed: true })
       .map(({ id, key, severity, title, url, created_at, updated_at }) => ({ id, key, severity, title, url, created_at, updated_at }));
     return send(res, 200, rows);
   }
@@ -218,6 +230,12 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, 500, { error: e.message });
   }
 });
+
+function wakeSnoozed() {
+  const woke = store.wakeSnoozed();
+  if (woke.length) broadcast({ type: 'findings-changed', woke: woke.map(({ job_id, title }) => ({ jobId: job_id, title })) });
+}
+setInterval(wakeSnoozed, 30_000);
 
 reloadJobs();
 let reloadTimer;

@@ -47,6 +47,7 @@ export function openDb(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  if (!db.prepare(`PRAGMA table_info(findings)`).all().some(c => c.name === 'snoozed_until')) db.exec(`ALTER TABLE findings ADD COLUMN snoozed_until TEXT`);
   // Any run left 'running' belongs to a previous server process that died.
   db.prepare(`UPDATE runs SET status='error', error='server restarted during run', finished_at=? WHERE status='running'`).run(now());
   return new Store(db);
@@ -100,9 +101,12 @@ export class Store {
     return { id: Number(r.lastInsertRowid), created: true };
   }
 
-  listFindings({ status = 'inbox', jobId, limit = 500 } = {}) {
+  // 'inbox' hides snoozed findings, 'snoozed' lists only them; includeSnoozed returns both.
+  listFindings({ status = 'inbox', jobId, includeSnoozed = false, limit = 500 } = {}) {
     const where = ['status = ?'];
-    const args = [status];
+    const args = [status === 'snoozed' ? 'inbox' : status];
+    if (status === 'snoozed') { where.push('snoozed_until > ?'); args.push(now()); }
+    else if (status === 'inbox' && !includeSnoozed) { where.push('(snoozed_until IS NULL OR snoozed_until <= ?)'); args.push(now()); }
     if (jobId) { where.push('job_id = ?'); args.push(jobId); }
     return this.db.prepare(`SELECT * FROM findings WHERE ${where.join(' AND ')} ORDER BY updated_at DESC LIMIT ?`).all(...args, limit);
   }
@@ -110,7 +114,18 @@ export class Store {
   getFinding(id) { return this.db.prepare(`SELECT * FROM findings WHERE id=?`).get(id); }
 
   setFindingStatus(id, status, resolution = null) {
-    this.db.prepare(`UPDATE findings SET status=?, resolution=COALESCE(?, resolution), updated_at=? WHERE id=?`).run(status, resolution, now(), id);
+    this.db.prepare(`UPDATE findings SET status=?, resolution=COALESCE(?, resolution), snoozed_until=NULL, updated_at=? WHERE id=?`).run(status, resolution, now(), id);
+  }
+
+  snooze(id, until) {
+    this.db.prepare(`UPDATE findings SET snoozed_until=? WHERE id=? AND status='inbox'`).run(until, id);
+  }
+
+  // Clears expired snoozes and returns the findings that just came back.
+  wakeSnoozed(at = now()) {
+    const rows = this.db.prepare(`SELECT id, job_id, title FROM findings WHERE status='inbox' AND snoozed_until <= ?`).all(at);
+    if (rows.length) this.db.prepare(`UPDATE findings SET snoozed_until=NULL, updated_at=? WHERE status='inbox' AND snoozed_until <= ?`).run(at, at);
+    return rows;
   }
 
   resolveByKey(jobId, key, resolution) {
@@ -120,8 +135,8 @@ export class Store {
   }
 
   counts() {
-    const rows = this.db.prepare(`SELECT status, COUNT(*) AS n FROM findings GROUP BY status`).all();
-    return Object.fromEntries(rows.map(r => [r.status, r.n]));
+    const rows = this.db.prepare(`SELECT CASE WHEN status='inbox' AND snoozed_until > ? THEN 'snoozed' ELSE status END AS s, COUNT(*) AS n FROM findings GROUP BY s`).all(now());
+    return Object.fromEntries(rows.map(r => [r.s, r.n]));
   }
 
   getLastTick(jobId) { return this.db.prepare(`SELECT last_tick FROM job_state WHERE job_id=?`).get(jobId)?.last_tick; }

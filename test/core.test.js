@@ -82,3 +82,20 @@ test('scheduler runs once when due, catches up after sleep, skips stale', () => 
   sch.tick(new Date('2026-12-05T20:00:00'));
   assert.equal(calls.length, 2);
 });
+
+test('snoozed findings leave the inbox until they wake', () => {
+  const s = openDb(':memory:');
+  const { id } = s.postFinding('j', null, { key: 'k', title: 't' });
+  s.snooze(id, new Date(Date.now() + 3600_000).toISOString());
+  assert.equal(s.listFindings({ status: 'inbox' }).length, 0);
+  assert.equal(s.listFindings({ status: 'snoozed' }).length, 1);
+  assert.equal(s.listFindings({ status: 'inbox', includeSnoozed: true }).length, 1);
+  assert.deepEqual(s.counts(), { snoozed: 1 });
+  assert.equal(s.postFinding('j', null, { key: 'k', title: 't2' }).created, false);
+  assert.equal(s.wakeSnoozed().length, 0);
+  assert.equal(s.wakeSnoozed(new Date(Date.now() + 2 * 3600_000).toISOString()).length, 1);
+  assert.equal(s.getFinding(id).snoozed_until, null);
+  s.snooze(id, new Date(Date.now() + 3600_000).toISOString());
+  s.setFindingStatus(id, 'inbox');
+  assert.deepEqual(s.counts(), { inbox: 1 });
+});

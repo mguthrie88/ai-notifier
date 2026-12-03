@@ -240,3 +240,5 @@ dialog::backdrop { background: rgba(2, 6, 10, .72); backdrop-filter: blur(3px); 
 ::-webkit-scrollbar-track { background: var(--void); }
 ::-webkit-scrollbar-thumb { background: var(--line); border: 2px solid var(--void); }
 ::-webkit-scrollbar-thumb:hover { background: var(--line-hi); }
+#count-snoozed:not(:empty) { color: var(--ink); background: rgba(var(--cyan-rgb), .22); box-shadow: none; }
+.meta .snoozed { color: var(--warn); }

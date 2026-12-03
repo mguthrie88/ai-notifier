@@ -1,5 +1,5 @@
 const $ = sel => document.querySelector(sel);
-const state = { view: 'inbox', jobs: [], findings: [], focus: 0, counts: {} };
+const state = { view: 'inbox', jobs: [], findings: [], focus: 0, counts: {}, snoozeOpen: null };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const safeUrl = u => (/^https?:\/\//i.test(u || '') ? u : null);
@@ -41,7 +41,14 @@ async function api(path, body) {
 }
 
 const jobName = id => state.jobs.find(j => j.id === id)?.name || (id.startsWith('agent:') ? `Agent · ${id.slice(6)}` : id);
-const statusForView = { inbox: 'inbox', archived: 'archived', history: null };
+const statusForView = { inbox: 'inbox', snoozed: 'snoozed', archived: 'archived', history: null };
+
+const SNOOZES = {
+  '1h': () => new Date(Date.now() + 3600_000),
+  '2h': () => new Date(Date.now() + 2 * 3600_000),
+  tomorrow: () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); return d; },
+};
+const isSnoozed = f => f.status === 'inbox' && f.snoozed_until && new Date(f.snoozed_until) > Date.now();
 
 async function refreshState() {
   const s = await api('/api/state');
@@ -50,6 +57,7 @@ async function refreshState() {
   state.jobsDir = s.jobsDir;
   state.counts = s.counts;
   $('#count-inbox').textContent = s.counts.inbox || '';
+  $('#count-snoozed').textContent = s.counts.snoozed || '';
   $('#count-archived').textContent = '';
   document.title = s.counts.inbox ? `(${s.counts.inbox}) ai-notifier` : 'ai-notifier';
   renderNext();
@@ -79,7 +87,9 @@ async function refreshFindings() {
 }
 
 function findingActions(f) {
-  if (f.status === 'inbox') return `<button data-act="archived" title="Archive (e)">Archive</button><button data-act="dismissed" title="Dismiss (d)">Dismiss</button>`;
+  if (state.snoozeOpen === f.id) return `<button data-snooze="1h" title="1">1 hour</button><button data-snooze="2h" title="2">2 hours</button><button data-snooze="tomorrow" title="t">Tomorrow 8am</button><button class="ghost" data-snooze-cancel title="Esc">Cancel</button>`;
+  if (isSnoozed(f)) return `<button data-act="inbox" title="Back to inbox now (u)">Unsnooze</button><button data-act="dismissed" title="Dismiss (d)">Dismiss</button>`;
+  if (f.status === 'inbox') return `<button data-snooze-menu title="Snooze (s)">Snooze</button><button data-act="archived" title="Archive (e)">Archive</button><button data-act="dismissed" title="Dismiss (d)">Dismiss</button>`;
   return `<button data-act="inbox" title="Move back to inbox (u)">Back to inbox</button>`;
 }
 
@@ -91,6 +101,7 @@ function renderFinding(f, idx) {
     `<span>${esc(jobName(f.job_id))}</span>`,
     `<span title="${esc(f.created_at)}">first seen ${ago(f.created_at)}</span>`,
     f.seen_count > 1 ? `<span title="last ${esc(f.updated_at)}">reported ${f.seen_count}×, last ${ago(f.updated_at)}</span>` : '',
+    isSnoozed(f) ? `<span class="snoozed">snoozed until ${when(f.snoozed_until)}</span>` : '',
     f.status !== 'inbox' ? `<span>${esc(f.status)}${f.resolution ? `: ${esc(f.resolution)}` : ''}</span>` : '',
     f.run_id ? `<a href="#" data-run="${f.run_id}">run #${f.run_id}</a>` : '',
   ].filter(Boolean).join('');
@@ -107,11 +118,11 @@ function renderFindings() {
   const tb = $('#findings-toolbar');
   if (!state.findings.length) {
     tb.innerHTML = '';
-    box.innerHTML = `<div class="empty">${state.view === 'inbox' ? 'Inbox zero. Nothing needs you right now.' : 'Nothing here.'}</div>`;
+    box.innerHTML = `<div class="empty">${state.view === 'inbox' ? 'Inbox zero. Nothing needs you right now.' : state.view === 'snoozed' ? 'Nothing snoozed.' : 'Nothing here.'}</div>`;
     return;
   }
   tb.innerHTML = state.view === 'inbox'
-    ? `<span>${state.findings.length} item${state.findings.length > 1 ? 's' : ''}</span><span class="spacer"></span><span><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> open · <kbd>e</kbd> archive · <kbd>d</kbd> dismiss</span>`
+    ? `<span>${state.findings.length} item${state.findings.length > 1 ? 's' : ''}</span><span class="spacer"></span><span><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>o</kbd> open · <kbd>s</kbd> snooze · <kbd>e</kbd> archive · <kbd>d</kbd> dismiss</span>`
     : `<span>${state.findings.length} item${state.findings.length > 1 ? 's' : ''}</span>`;
   // Group by job, keeping the overall recency order of groups.
   const groups = new Map();
@@ -130,9 +141,24 @@ async function setStatus(id, status) {
   await Promise.all([refreshFindings(), refreshState()]);
 }
 
+async function snooze(id, choice) {
+  state.snoozeOpen = null;
+  await api(`/api/findings/${id}/snooze`, { until: SNOOZES[choice]().toISOString() });
+  await Promise.all([refreshFindings(), refreshState()]);
+}
+
+function toggleSnoozeMenu(id) {
+  state.snoozeOpen = state.snoozeOpen === id ? null : id;
+  renderFindings();
+}
+
 $('#findings').addEventListener('click', async e => {
   const run = e.target.closest('[data-run]');
   if (run) { e.preventDefault(); return openRun(Number(run.dataset.run)); }
+  const card0 = e.target.closest('.finding');
+  if (e.target.closest('[data-snooze-menu], [data-snooze-cancel]')) return toggleSnoozeMenu(Number(card0.dataset.id));
+  const sn = e.target.closest('[data-snooze]');
+  if (sn) return snooze(Number(card0.dataset.id), sn.dataset.snooze);
   const act = e.target.closest('[data-act]');
   if (act) return setStatus(Number(act.closest('.finding').dataset.id), act.dataset.act);
   const bulk = e.target.closest('[data-bulk]');
@@ -148,6 +174,11 @@ $('#findings').addEventListener('click', async e => {
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey || $('#run-dialog').open || state.view === 'jobs') return;
   const f = state.findings[state.focus];
+  if (state.snoozeOpen != null) {
+    const choice = { 1: '1h', 2: '2h', t: 'tomorrow' }[e.key];
+    if (choice) return snooze(state.snoozeOpen, choice);
+    if (e.key === 'Escape' || e.key === 's') return toggleSnoozeMenu(state.snoozeOpen);
+  }
   const move = d => {
     state.focus = Math.max(0, Math.min(state.findings.length - 1, state.focus + d));
     renderFindings();
@@ -156,9 +187,10 @@ document.addEventListener('keydown', e => {
   if (e.key === 'j') move(1);
   else if (e.key === 'k') move(-1);
   else if (e.key === 'o' && f && safeUrl(f.url)) window.open(f.url, '_blank', 'noopener');
+  else if (e.key === 's' && f && f.status === 'inbox' && !isSnoozed(f)) toggleSnoozeMenu(f.id);
   else if (e.key === 'e' && f && f.status === 'inbox') setStatus(f.id, 'archived');
   else if (e.key === 'd' && f && f.status === 'inbox') setStatus(f.id, 'dismissed');
-  else if (e.key === 'u' && f && f.status !== 'inbox') setStatus(f.id, 'inbox');
+  else if (e.key === 'u' && f && (f.status !== 'inbox' || isSnoozed(f))) setStatus(f.id, 'inbox');
 });
 
 // ---- Jobs ----
@@ -238,6 +270,7 @@ async function openRun(id) {
 function setView(view) {
   state.view = view;
   state.focus = 0;
+  state.snoozeOpen = null;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
   $('#view-findings').hidden = view === 'jobs';
   $('#view-jobs').hidden = view !== 'jobs';
@@ -245,15 +278,17 @@ function setView(view) {
 }
 document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
 
+// Only the installed app window alerts, so clicking an alert brings back the app rather than a browser tab.
+const isApp = matchMedia('(display-mode: standalone)').matches;
 const alertsBtn = $('#enable-alerts');
-if ('Notification' in window && Notification.permission === 'default') {
+if (isApp && 'Notification' in window && Notification.permission === 'default') {
   alertsBtn.hidden = false;
   alertsBtn.onclick = () => Notification.requestPermission().then(() => { alertsBtn.hidden = true; });
 }
 
 // requireInteraction keeps it on screen until clicked.
 function desktopAlert(title, body) {
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  if (!isApp || !('Notification' in window) || Notification.permission !== 'granted') return;
   const n = new Notification(title, { body, requireInteraction: true, tag: 'ai-notifier' });
   n.onclick = () => { window.focus(); setView('inbox'); n.close(); };
 }
@@ -266,6 +301,7 @@ function connect() {
   es.onmessage = async ev => {
     const e = JSON.parse(ev.data);
     if (e.type === 'findings-changed') {
+      if (e.woke?.length) desktopAlert(e.woke.length > 1 ? `${e.woke.length} snoozed items are back` : `Back from snooze: ${e.woke[0].title}`, e.woke.length > 1 ? 'Click to open the inbox' : jobName(e.woke[0].jobId));
       if (e.created && e.agent) desktopAlert(`${jobName(e.jobId)}: new finding`, 'Click to open the inbox');
       else if (e.created) pendingNew.set(e.jobId, (pendingNew.get(e.jobId) || 0) + 1);
       await Promise.all([refreshState(), refreshFindings()]);
