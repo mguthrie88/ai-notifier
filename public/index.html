@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ai-notifier</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23d97757'/></svg>">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>ai-notifier</h1>
+    <nav>
+      <button data-view="inbox" class="active">Inbox <span class="count" id="count-inbox"></span></button>
+      <button data-view="archived">Archived <span class="count" id="count-archived"></span></button>
+      <button data-view="history">Dismissed &amp; resolved</button>
+      <button data-view="jobs">Jobs</button>
+    </nav>
+    <div class="spacer"></div>
+    <button id="enable-alerts" class="ghost" hidden>Enable desktop alerts</button>
+    <span id="conn" class="conn" title="live updates"></span>
+  </header>
+
+  <main>
+    <section id="view-findings">
+      <div class="toolbar" id="findings-toolbar"></div>
+      <div id="findings"></div>
+    </section>
+    <section id="view-jobs" hidden>
+      <div id="job-errors"></div>
+      <div id="jobs"></div>
+      <p class="hint" id="jobs-hint"></p>
+    </section>
+  </main>
+
+  <dialog id="run-dialog">
+    <div class="dialog-head">
+      <h2 id="run-title"></h2>
+      <button class="ghost" onclick="this.closest('dialog').close()">Close</button>
+    </div>
+    <div id="run-meta"></div>
+    <ol id="run-steps"></ol>
+  </dialog>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
