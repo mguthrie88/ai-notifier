@@ -10,7 +10,7 @@ const MCP_SERVER = path.join(SRC_DIR, 'mcp-server.js');
 function jobInstructions(job) {
   return `You are running unattended as the scheduled job "${job.name}" (id: ${job.id}) for ai-notifier, a local inbox the user checks for your results. Nobody is watching this session and nobody can answer questions.
 
-Report through the "notifier" MCP tools, not in your final message:
+Report through the "ai-notifier" MCP tools, not in your final message:
 - First call list_findings to see what this job reported on earlier runs that the user has not cleared yet.
 - Call post_finding once per distinct item that needs the user's attention, with a stable "key" for that item (for example a PR URL) so a repeat on a later run updates the existing entry instead of duplicating it. Put the most useful link in "url".
 - Call resolve_finding for earlier findings that no longer apply.
@@ -39,7 +39,7 @@ export function buildArgs(job, mcpConfig) {
     '--permission-mode', job.permissionMode,
     '--permission-prompts', 'none',
     '--name', `ai-notifier: ${job.name}`,
-    '--allowedTools', ['mcp__notifier', ...job.allowedTools].join(','),
+    '--allowedTools', ['mcp__ai-notifier', ...job.allowedTools].join(','),
   ];
   if (job.model) args.push('--model', job.model);
   if (job.effort) args.push('--effort', job.effort);
@@ -66,7 +66,7 @@ export class Runner {
 
     const mcpConfig = {
       mcpServers: {
-        notifier: {
+        'ai-notifier': {
           command: process.execPath,
           args: [MCP_SERVER],
           env: { AI_NOTIFIER_URL: BASE_URL, AI_NOTIFIER_RUN_TOKEN: token },

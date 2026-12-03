@@ -18,9 +18,9 @@ export function readTranscript(logPath, maxSteps = 400) {
     try { msg = JSON.parse(line); } catch { continue; }
     if (msg.type === 'system' && msg.subtype === 'init') {
       const servers = msg.mcp_servers || [];
-      const notifier = servers.find(s => s.name === 'notifier')?.status || 'missing';
+      const notifier = servers.find(s => s.name === 'ai-notifier')?.status || 'missing';
       const failed = servers.filter(s => s.status === 'failed').map(s => s.name);
-      steps.push({ kind: 'system', text: `model ${msg.model}, cwd ${msg.cwd}, notifier mcp ${notifier}, ${servers.length} mcp servers${failed.length ? ` (failed: ${failed.join(', ')})` : ''}` });
+      steps.push({ kind: 'system', text: `model ${msg.model}, cwd ${msg.cwd}, ai-notifier mcp ${notifier}, ${servers.length} mcp servers${failed.length ? ` (failed: ${failed.join(', ')})` : ''}` });
     } else if (msg.type === 'assistant') {
       for (const c of msg.message?.content || []) {
         if (c.type === 'text' && c.text.trim()) steps.push({ kind: 'text', text: c.text });

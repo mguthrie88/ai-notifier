@@ -5,6 +5,7 @@ Runs scheduled Claude Code jobs on your machine and collects what they find in a
 - Each job is a markdown file: YAML frontmatter (schedule, model, permissions) plus the prompt.
 - Jobs run as your normal `claude -p`: your login, MCP servers, skills and CLAUDE.md.
 - Claude reports through a bundled MCP server (`post_finding`, `list_findings`, `resolve_finding`), one finding per item, deduped by key across runs.
+- The same MCP server, registered at user scope, lets any Claude Code session post to the inbox.
 - UI at http://localhost:4747: inbox, archive, history, jobs with run history, transcripts and "Run now".
 - Failed or timed-out runs show up as error findings. Runs missed while the machine slept catch up on wake (within `catchup_hours`).
 
@@ -18,7 +19,15 @@ cp examples/jobs/smoke-test.md ~/.ai-notifier/jobs/
 open http://localhost:4747
 ```
 
-Click **Enable desktop alerts** in the UI for Chrome notifications that stay up until clicked. For a standalone window: `open -na "Google Chrome" --args --app=http://localhost:4747`.
+Click **Enable alerts** in the UI for Chrome notifications that stay up until clicked (the tab must be open). For a standalone window: `open -na "Google Chrome" --args --app=http://localhost:4747`.
+
+## MCP server for other agents
+
+```bash
+claude mcp add --scope user ai-notifier -- "$(command -v node)" "$PWD/src/mcp-server.js"
+```
+
+Outside job runs, findings are grouped under a `source` (default: the session's working directory name) and authenticated with `~/.ai-notifier/api-token`, created on first server start. Job runs override this entry with their own per-run config.
 
 ## Job file
 
@@ -39,7 +48,7 @@ cwd: ~/code/some-repo        # default ~/.ai-notifier/work/<id>
 timeout_minutes: 20
 max_budget_usd: 1
 catchup_hours: 6
-notify: true                 # macOS banner when a run adds findings or fails
+notify: true                 # Chrome alert when a run adds findings or fails
 enabled: true
 ---
 The prompt. Say what to check and what makes a separate finding.

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 export const HOME = process.env.AI_NOTIFIER_HOME || path.join(os.homedir(), '.ai-notifier');
 export const JOBS_DIR = process.env.AI_NOTIFIER_JOBS_DIR || path.join(HOME, 'jobs');
 export const DB_PATH = path.join(HOME, 'notifier.db');
+export const API_TOKEN_PATH = path.join(HOME, 'api-token');
 export const LOG_DIR = path.join(HOME, 'logs');
 export const WORK_DIR = path.join(HOME, 'work');
 export const PORT = Number(process.env.AI_NOTIFIER_PORT || 4747);

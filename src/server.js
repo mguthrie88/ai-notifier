@@ -1,12 +1,12 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BASE_URL, DB_PATH, JOBS_DIR, PORT, PUBLIC_DIR, ensureDirs } from './config.js';
+import crypto from 'node:crypto';
+import { API_TOKEN_PATH, BASE_URL, DB_PATH, JOBS_DIR, PORT, PUBLIC_DIR, ensureDirs } from './config.js';
 import { openDb } from './db.js';
 import { loadJobs, nextRunAt } from './jobs.js';
 import { Scheduler } from './scheduler.js';
 import { Runner } from './runner.js';
-import { macNotify } from './notify.js';
 import { readTranscript } from './transcript.js';
 
 ensureDirs();
@@ -14,9 +14,19 @@ const store = openDb(DB_PATH);
 let jobs = new Map();
 let jobErrors = [];
 const sseClients = new Set();
-const newFindingsByRun = new Map();
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+// Shared secret for agents outside job runs; the MCP server reads it from this file.
+function loadApiToken() {
+  if (fs.existsSync(API_TOKEN_PATH)) return fs.readFileSync(API_TOKEN_PATH, 'utf8').trim();
+  const token = crypto.randomBytes(24).toString('hex');
+  fs.writeFileSync(API_TOKEN_PATH, token + '\n', { mode: 0o600 });
+  return token;
+}
+const API_TOKEN = loadApiToken();
+const tokenMatches = t => typeof t === 'string' && t.length === API_TOKEN.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(API_TOKEN));
+const slug = s => String(s || 'agent').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'agent';
 
 function broadcast(event) {
   const data = `data: ${JSON.stringify(event)}\n\n`;
@@ -33,13 +43,6 @@ function reloadJobs() {
 const runner = new Runner({
   store,
   onEvent: e => { log(`[run] ${e.type} ${e.jobId} #${e.runId}${e.status ? ` ${e.status}` : ''}`); broadcast(e); },
-  onFinished: (job, runId, status) => {
-    const created = newFindingsByRun.get(runId) || 0;
-    newFindingsByRun.delete(runId);
-    if (!job.notify) return;
-    if (status !== 'ok') macNotify('ai-notifier', `${job.name} ${status === 'timeout' ? 'timed out' : 'failed'}. Open ${BASE_URL}`);
-    else if (created > 0) macNotify('ai-notifier', `${job.name}: ${created} new finding${created > 1 ? 's' : ''}. Open ${BASE_URL}`);
-  },
 });
 
 function runJob(jobId, trigger) {
@@ -61,6 +64,7 @@ function jobView(job) {
     cwd: job.cwd,
     model: job.model,
     permissionMode: job.permissionMode,
+    notify: job.notify,
     running: runner.isRunning(job.id),
     nextRun: nextRunAt(job)?.toISOString() ?? null,
     lastRun: store.lastRun(job.id) ?? null,
@@ -168,25 +172,32 @@ async function handleApi(req, res, url) {
   return send(res, 404, { error: 'not found' });
 }
 
+// Callers are either a job run (per-run token) or any other agent (API token plus a source name).
+function agentCaller(req, body) {
+  const run = req.headers['x-run-token'] ? store.runByToken(req.headers['x-run-token']) : null;
+  if (run) return { jobId: run.job_id, runId: run.id };
+  if (tokenMatches(req.headers['x-api-token'])) return { jobId: `agent:${slug(body.source)}`, runId: null, agent: true };
+  return null;
+}
+
 function handleAgent(req, res, pathname, body) {
-  const run = store.runByToken(req.headers['x-run-token'] || '');
-  if (!run) return send(res, 401, { error: 'unknown or finished run' });
+  const caller = agentCaller(req, body);
+  if (!caller) return send(res, 401, { error: 'unknown or finished run, or bad API token' });
 
   if (pathname === '/api/agent/findings' && req.method === 'POST') {
     if (!body.title || typeof body.title !== 'string') return send(res, 400, { error: 'title required' });
-    const r = store.postFinding(run.job_id, run.id, body);
-    if (r.created) newFindingsByRun.set(run.id, (newFindingsByRun.get(run.id) || 0) + 1);
-    broadcast({ type: 'findings-changed', created: r.created, jobId: run.job_id });
-    return send(res, 200, r);
+    const r = store.postFinding(caller.jobId, caller.runId, body);
+    broadcast({ type: 'findings-changed', created: r.created, jobId: caller.jobId, agent: !!caller.agent });
+    return send(res, 200, { ...r, source: caller.jobId });
   }
   if (pathname === '/api/agent/findings' && req.method === 'GET') {
-    const rows = store.listFindings({ status: 'inbox', jobId: run.job_id })
+    const rows = store.listFindings({ status: 'inbox', jobId: caller.jobId })
       .map(({ id, key, severity, title, url, created_at, updated_at }) => ({ id, key, severity, title, url, created_at, updated_at }));
     return send(res, 200, rows);
   }
   if (pathname === '/api/agent/resolve' && req.method === 'POST') {
     if (!body.key) return send(res, 400, { error: 'key required' });
-    const n = store.resolveByKey(run.job_id, body.key, body.reason);
+    const n = store.resolveByKey(caller.jobId, body.key, body.reason);
     broadcast({ type: 'findings-changed' });
     return send(res, 200, { resolved: n });
   }
@@ -198,7 +209,7 @@ const server = http.createServer(async (req, res) => {
     if (!ALLOWED_HOSTS.has(req.headers.host)) return send(res, 403, { error: 'bad host' });
     const url = new URL(req.url, BASE_URL);
     // The MCP server's list_findings is a GET; route it through the agent handler.
-    if (req.method === 'GET' && url.pathname === '/api/agent/findings') return handleAgent(req, res, url.pathname, {});
+    if (req.method === 'GET' && url.pathname === '/api/agent/findings') return handleAgent(req, res, url.pathname, { source: url.searchParams.get('source') });
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     if (req.method === 'GET') return serveStatic(req, res, url.pathname);
     send(res, 404, { error: 'not found' });

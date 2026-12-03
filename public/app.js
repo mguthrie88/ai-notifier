@@ -40,7 +40,7 @@ async function api(path, body) {
   return data;
 }
 
-const jobName = id => state.jobs.find(j => j.id === id)?.name || id;
+const jobName = id => state.jobs.find(j => j.id === id)?.name || (id.startsWith('agent:') ? `Agent · ${id.slice(6)}` : id);
 const statusForView = { inbox: 'inbox', archived: 'archived', history: null };
 
 async function refreshState() {
@@ -251,7 +251,7 @@ if ('Notification' in window && Notification.permission === 'default') {
   alertsBtn.onclick = () => Notification.requestPermission().then(() => { alertsBtn.hidden = true; });
 }
 
-// Stays on screen until clicked, unlike the macOS banner.
+// requireInteraction keeps it on screen until clicked.
 function desktopAlert(title, body) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   const n = new Notification(title, { body, requireInteraction: true, tag: 'ai-notifier' });
@@ -266,13 +266,15 @@ function connect() {
   es.onmessage = async ev => {
     const e = JSON.parse(ev.data);
     if (e.type === 'findings-changed') {
-      if (e.created) pendingNew.set(e.jobId, (pendingNew.get(e.jobId) || 0) + 1);
+      if (e.created && e.agent) desktopAlert(`${jobName(e.jobId)}: new finding`, 'Click to open the inbox');
+      else if (e.created) pendingNew.set(e.jobId, (pendingNew.get(e.jobId) || 0) + 1);
       await Promise.all([refreshState(), refreshFindings()]);
     } else if (e.type === 'run-finished') {
       const n = pendingNew.get(e.jobId) || 0;
       pendingNew.delete(e.jobId);
-      if (n) desktopAlert(`${jobName(e.jobId)}: ${n} new finding${n > 1 ? 's' : ''}`, 'Click to open the inbox');
-      else if (e.status !== 'ok') desktopAlert(`${jobName(e.jobId)} ${e.status}`, 'Click to see details');
+      const alertsOn = state.jobs.find(j => j.id === e.jobId)?.notify !== false;
+      if (alertsOn && n) desktopAlert(`${jobName(e.jobId)}: ${n} new finding${n > 1 ? 's' : ''}`, 'Click to open the inbox');
+      else if (alertsOn && e.status !== 'ok') desktopAlert(`${jobName(e.jobId)} ${e.status}`, 'Click to see details');
       await refreshState();
       refreshFindings();
     } else {

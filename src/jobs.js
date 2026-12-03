@@ -32,7 +32,7 @@ export function parseJobFile(file, text) {
     timeoutMinutes: Number(meta.timeout_minutes || 20),
     maxBudgetUsd: meta.max_budget_usd != null ? Number(meta.max_budget_usd) : null,
     catchupHours: Number(meta.catchup_hours ?? 6),
-    notify: meta.notify !== false,
+    notify: meta.notify !== false, // browser alert when a run adds findings or fails
     prompt,
   };
 }

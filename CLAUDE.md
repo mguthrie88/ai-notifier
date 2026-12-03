@@ -9,15 +9,14 @@ Local app that runs scheduled Claude Code jobs (`claude -p`) and collects their 
 - `src/jobs.js` — loads job files (`*.md` with YAML frontmatter) from the jobs dir.
 - `src/scheduler.js` — cron scheduling with catch-up for runs missed while asleep.
 - `src/runner.js` — spawns `claude -p` for a job with the notifier MCP server attached.
-- `src/mcp-server.js` — stdio MCP server Claude uses to post/list/resolve findings; talks back to the HTTP API with a per-run token.
-- `src/notify.js` — macOS notification.
+- `src/mcp-server.js` — stdio MCP server (`ai-notifier`) to post/list/resolve findings. Job runs pass a per-run token (findings belong to the job); other agents use `~/.ai-notifier/api-token` and a `source` (findings belong to `agent:<source>`).
 - `public/` — vanilla HTML/JS UI, no build step.
 - `examples/jobs/` — sample job files.
 - `launchd/` — install/uninstall the LaunchAgent that keeps the server running.
 
 ## Runtime data
 
-`AI_NOTIFIER_HOME` (default `~/.ai-notifier`): `jobs/` (real job files, not in git), `notifier.db`, `logs/`, `work/<job>/` (default cwd per job). Port: `AI_NOTIFIER_PORT` (default 4747), bound to 127.0.0.1.
+`AI_NOTIFIER_HOME` (default `~/.ai-notifier`): `jobs/` (real job files, not in git), `notifier.db`, `api-token`, `logs/`, `work/<job>/` (default cwd per job). Port: `AI_NOTIFIER_PORT` (default 4747), bound to 127.0.0.1.
 
 ## Conventions
 
