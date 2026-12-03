@@ -9,6 +9,7 @@ export const DB_PATH = path.join(HOME, 'notifier.db');
 export const API_TOKEN_PATH = path.join(HOME, 'api-token');
 export const LOG_DIR = path.join(HOME, 'logs');
 export const WORK_DIR = path.join(HOME, 'work');
+export const FILES_DIR = path.join(HOME, 'files');
 export const PORT = Number(process.env.AI_NOTIFIER_PORT || 4747);
 export const BASE_URL = `http://localhost:${PORT}`;
 export const CLAUDE_BIN = process.env.AI_NOTIFIER_CLAUDE_BIN || 'claude';
@@ -16,7 +17,7 @@ export const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const PUBLIC_DIR = path.join(SRC_DIR, '..', 'public');
 
 export function ensureDirs() {
-  for (const d of [HOME, JOBS_DIR, LOG_DIR, WORK_DIR]) fs.mkdirSync(d, { recursive: true });
+  for (const d of [HOME, JOBS_DIR, LOG_DIR, WORK_DIR, FILES_DIR]) fs.mkdirSync(d, { recursive: true });
 }
 
 export function expandHome(p) {

@@ -54,4 +54,4 @@ enabled: true
 The prompt. Say what to check and what makes a separate finding.
 ```
 
-Files reload automatically when changed. Each run's full stream-json log is in `~/.ai-notifier/logs/`; the run dialog shows the `claude --resume <session>` command to pick a run up interactively.
+Files reload automatically when changed. A job that builds a page or report can write it under `~/.ai-notifier/files/` and link it as `http://localhost:4747/files/<path>`; those files are served sandboxed (no scripts, no access to the inbox API). Each run's full stream-json log is in `~/.ai-notifier/logs/`; the run dialog shows the `claude --resume <session>` command to pick a run up interactively.

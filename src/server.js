@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { API_TOKEN_PATH, BASE_URL, DB_PATH, JOBS_DIR, PORT, PUBLIC_DIR, ensureDirs } from './config.js';
+import { API_TOKEN_PATH, BASE_URL, DB_PATH, FILES_DIR, JOBS_DIR, PORT, PUBLIC_DIR, ensureDirs } from './config.js';
 import { openDb } from './db.js';
 import { loadJobs, nextRunAt } from './jobs.js';
 import { Scheduler } from './scheduler.js';
@@ -73,7 +73,9 @@ function jobView(job) {
 
 // ---- HTTP plumbing ----
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8' };
+// Job output is untrusted: an opaque, script-less origin so it can't call the API.
+const FILES_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:";
 const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, `ai-notifier.localhost:${PORT}`]);
 
 function send(res, code, body) {
@@ -92,9 +94,15 @@ async function readJson(req) {
 
 function serveStatic(req, res, pathname) {
   const rel = pathname === '/' ? 'index.html' : pathname === '/favicon.ico' ? 'icon-192.png' : pathname.slice(1);
-  const file = path.join(PUBLIC_DIR, rel);
-  if (!file.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(file)) return send(res, 404, { error: 'not found' });
-  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+  serveFile(res, PUBLIC_DIR, rel);
+}
+
+function serveFile(res, root, rel, headers = {}) {
+  let file = path.join(root, rel);
+  if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return send(res, 404, { error: 'not found' });
+  if (fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
+  if (!fs.existsSync(file)) return send(res, 404, { error: 'not found' });
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ...headers });
   fs.createReadStream(file).pipe(res);
 }
 
@@ -223,6 +231,9 @@ const server = http.createServer(async (req, res) => {
     // The MCP server's list_findings is a GET; route it through the agent handler.
     if (req.method === 'GET' && url.pathname === '/api/agent/findings') return handleAgent(req, res, url.pathname, { source: url.searchParams.get('source') });
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    if (req.method === 'GET' && url.pathname.startsWith('/files/')) {
+      return serveFile(res, FILES_DIR, decodeURIComponent(url.pathname.slice('/files/'.length)), { 'Content-Security-Policy': FILES_CSP, 'X-Content-Type-Options': 'nosniff' });
+    }
     if (req.method === 'GET') return serveStatic(req, res, url.pathname);
     send(res, 404, { error: 'not found' });
   } catch (e) {
