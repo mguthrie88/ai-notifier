@@ -9,6 +9,7 @@ Local app that runs scheduled Claude Code jobs (`claude -p`) and collects their 
 - `src/jobs.js` — loads job files (`*.md` with YAML frontmatter) from the jobs dir.
 - `src/scheduler.js` — cron scheduling with catch-up for runs missed while asleep.
 - `src/runner.js` — spawns `claude -p` for a job with the notifier MCP server attached.
+- `src/assistant.js` — "New job / Edit with AI": runs `claude -p` with read-only tools to draft a job file; the user reviews a diff and saves it (validated, conflict-checked against the file it was drafted from).
 - `src/mcp-server.js` — stdio MCP server (`ai-notifier`) to post/list/resolve findings. Job runs pass a per-run token (findings belong to the job); other agents use `~/.ai-notifier/api-token` and a `source` (findings belong to `agent:<source>`).
 - `public/` — vanilla HTML/JS UI, no build step.
 - `examples/jobs/` — sample job files.

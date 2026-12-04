@@ -172,7 +172,7 @@ $('#findings').addEventListener('click', async e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $('#run-dialog').open || state.view === 'jobs') return;
+  if (e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]') || state.view === 'jobs') return;
   const f = state.findings[state.focus];
   if (state.snoozeOpen != null) {
     const choice = { 1: '1h', 2: '2h', t: 'tomorrow' }[e.key];
@@ -212,6 +212,7 @@ async function renderJobs() {
       <div class="job-head">
         <h3>${esc(j.name)}</h3>
         <button class="ghost" data-toggle-runs>${openRuns.has(j.id) ? 'Hide runs' : 'Runs'}</button>
+        <button data-edit-ai>Edit with AI</button>
         <button class="primary" data-run-now ${j.running ? 'disabled' : ''}>Run now</button>
       </div>
       ${j.description ? `<div class="meta">${esc(j.description)}</div>` : ''}
@@ -242,6 +243,7 @@ $('#jobs').addEventListener('click', async e => {
     openRuns.add(id);
     return refreshState();
   }
+  if (e.target.closest('[data-edit-ai]')) return openAssist(id);
   if (e.target.closest('[data-toggle-runs]')) {
     openRuns.has(id) ? openRuns.delete(id) : openRuns.add(id);
     return renderJobs();
@@ -264,6 +266,131 @@ async function openRun(id) {
   $('#run-steps').innerHTML = r.transcript.map(s => `<li class="${esc(s.kind)}">${esc(s.text)}</li>`).join('') || '<li class="system">No transcript.</li>';
   $('#run-dialog').showModal();
 }
+
+// ---- Job assistant ----
+
+const assist = { jobId: null, sessionId: null, draft: null, base: null, busy: false, abort: null };
+
+// Line diff via LCS; job files are small.
+function lineDiff(a, b) {
+  const A = a.split('\n'), B = b.split('\n');
+  const dp = Array.from({ length: A.length + 1 }, () => new Uint32Array(B.length + 1));
+  for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < A.length && j < B.length) {
+    if (A[i] === B[j]) { out.push([' ', A[i++]]); j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) out.push(['-', A[i++]]);
+    else out.push(['+', B[j++]]);
+  }
+  while (i < A.length) out.push(['-', A[i++]]);
+  while (j < B.length) out.push(['+', B[j++]]);
+  return out;
+}
+
+function addAssistStep(s) {
+  $('#assist-steps').insertAdjacentHTML('beforeend', `<li class="${esc(s.kind)}">${esc(s.text)}</li>`);
+  $('#assist-steps').lastElementChild.scrollIntoView({ block: 'nearest' });
+}
+
+function setAssistBusy(busy) {
+  assist.busy = busy;
+  $('#assist-send').disabled = busy;
+  $('#assist-save').disabled = busy || !assist.draft || !!assist.draftError;
+  $('#assist-send').textContent = busy ? 'Working…' : 'Send';
+}
+
+function renderDraft() {
+  const d = assist.draft;
+  $('#assist-draft').hidden = !d;
+  if (!d) return;
+  $('#assist-draft-file').innerHTML = `${assist.base == null ? 'New file' : 'Changes to'} <code>${esc(d.id)}.md</code>`;
+  $('#assist-draft-error').innerHTML = assist.draftError ? `<div class="error-box">Not valid yet: ${esc(assist.draftError)}</div>` : '';
+  const next = d.content.replace(/\n$/, '');
+  const lines = assist.base == null ? next.split('\n').map(l => ['+', l]) : lineDiff(assist.base.replace(/\n$/, ''), next);
+  $('#assist-diff').innerHTML = lines.map(([op, line]) => `<span class="d${op === '+' ? 'add' : op === '-' ? 'del' : ''}">${esc(op)} ${esc(line)}</span>`).join('');
+  setAssistBusy(assist.busy);
+}
+
+function openAssist(jobId = null) {
+  Object.assign(assist, { jobId, sessionId: null, draft: null, draftError: null, base: null });
+  $('#assist-title').textContent = jobId ? `Edit with AI · ${jobName(jobId)}` : 'New job with AI';
+  $('#assist-steps').innerHTML = '';
+  $('#assist-input').value = '';
+  renderDraft();
+  setAssistBusy(false);
+  $('#assist-dialog').showModal();
+  $('#assist-input').focus();
+}
+
+async function sendAssist() {
+  const prompt = $('#assist-input').value.trim();
+  if (!prompt || assist.busy) return;
+  $('#assist-input').value = '';
+  addAssistStep({ kind: 'user', text: prompt });
+  setAssistBusy(true);
+  assist.abort = new AbortController();
+  try {
+    const res = await fetch('/api/assist', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: assist.abort.signal,
+      body: JSON.stringify({ prompt, jobId: assist.jobId, sessionId: assist.sessionId }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      let k;
+      while ((k = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, k);
+        buf = buf.slice(k + 1);
+        if (line.trim()) onAssistEvent(JSON.parse(line));
+      }
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError') addAssistStep({ kind: 'tool-error', text: e.message });
+  } finally {
+    setAssistBusy(false);
+    $('#assist-input').focus();
+  }
+}
+
+function onAssistEvent(e) {
+  if (e.type === 'step') {
+    if (e.step.kind !== 'result' && e.step.kind !== 'system') addAssistStep(e.step);
+    return;
+  }
+  if (e.sessionId) assist.sessionId = e.sessionId;
+  if (e.error) addAssistStep({ kind: 'tool-error', text: e.error });
+  if (e.draft) Object.assign(assist, { draft: e.draft, draftError: e.draftError, base: e.base });
+  renderDraft();
+  $('#assist-draft').scrollIntoView({ block: 'nearest' });
+}
+
+async function saveDraft() {
+  $('#assist-save').disabled = true;
+  try {
+    await api('/api/jobs/save', { id: assist.draft.id, content: assist.draft.content, base: assist.base });
+    addAssistStep({ kind: 'result', text: `saved ${assist.draft.id}.md` });
+    // Further turns edit the saved file.
+    Object.assign(assist, { jobId: assist.draft.id, base: assist.draft.content, draft: null });
+    $('#assist-title').textContent = `Edit with AI · ${jobName(assist.jobId)}`;
+    renderDraft();
+    await refreshState();
+  } catch (e) {
+    $('#assist-draft-error').innerHTML = `<div class="error-box">${esc(e.message)}</div>`;
+    setAssistBusy(false);
+  }
+}
+
+$('#new-job').addEventListener('click', () => openAssist());
+$('#assist-form').addEventListener('submit', e => { e.preventDefault(); sendAssist(); });
+$('#assist-input').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendAssist(); } });
+$('#assist-save').addEventListener('click', saveDraft);
+$('#assist-close').addEventListener('click', () => $('#assist-dialog').close());
+$('#assist-dialog').addEventListener('close', () => assist.abort?.abort());
 
 // ---- Views, live updates, alerts ----
 

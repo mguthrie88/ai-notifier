@@ -32,6 +32,7 @@
       <div id="findings"></div>
     </section>
     <section id="view-jobs" hidden>
+      <div class="toolbar"><span class="spacer"></span><button class="primary" id="new-job">New job with AI</button></div>
       <div id="job-errors"></div>
       <div id="jobs"></div>
       <p class="hint" id="jobs-hint"></p>
@@ -44,7 +45,24 @@
       <button class="ghost" onclick="this.closest('dialog').close()">Close</button>
     </div>
     <div id="run-meta"></div>
-    <ol id="run-steps"></ol>
+    <ol id="run-steps" class="steps"></ol>
+  </dialog>
+
+  <dialog id="assist-dialog">
+    <div class="dialog-head">
+      <h2 id="assist-title"></h2>
+      <button class="ghost" id="assist-close">Close</button>
+    </div>
+    <ol id="assist-steps" class="steps"></ol>
+    <div id="assist-draft" hidden>
+      <div class="draft-head"><span id="assist-draft-file"></span><span class="spacer"></span><button class="primary" id="assist-save">Save</button></div>
+      <div id="assist-draft-error"></div>
+      <pre id="assist-diff" class="diff"></pre>
+    </div>
+    <form id="assist-form" class="assist-form">
+      <textarea id="assist-input" rows="3" placeholder="Describe the job, or what to change. ⌘↵ to send."></textarea>
+      <button class="primary" id="assist-send">Send</button>
+    </form>
   </dialog>
 
   <script src="/app.js" type="module"></script>

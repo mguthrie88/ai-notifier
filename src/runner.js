@@ -21,7 +21,7 @@ Finish with a one or two sentence summary of what you checked and found.`;
 }
 
 // Claude Code session env from a parent session must not leak into job runs.
-function childEnv() {
+export function childEnv() {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_EFFORT|ATRIUM_|AI_AGENT)/.test(k)) continue;

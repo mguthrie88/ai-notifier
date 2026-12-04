@@ -228,13 +228,33 @@ dialog::backdrop { background: rgba(2, 6, 10, .72); backdrop-filter: blur(3px); 
 .dialog-head h2 { margin: 0; flex: 1; font-size: 12.5px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: var(--cyan); text-shadow: var(--glow); }
 #run-meta { padding: 12px 18px; color: var(--muted); font-family: var(--mono); font-size: 11.5px; }
 #run-meta code { user-select: all; }
-#run-steps { list-style: none; margin: 0; padding: 0 18px 18px; counter-reset: step; }
-#run-steps li { position: relative; padding: 7px 10px; margin-bottom: 4px; white-space: pre-wrap; font-size: 12.5px; color: var(--body); overflow-wrap: anywhere; border-left: 2px solid var(--line); }
-#run-steps li.text { color: var(--ink); border-left-color: var(--teal); }
-#run-steps li.tool { font-family: var(--mono); font-size: 11.5px; color: var(--cyan); background: rgba(var(--cyan-rgb), .05); border-left-color: var(--cyan); }
-#run-steps li.tool-result { font-family: var(--mono); font-size: 11.5px; color: var(--muted); max-height: 170px; overflow: auto; }
-#run-steps li.tool-error, #run-steps li.stderr { font-family: var(--mono); font-size: 11.5px; color: var(--error); border-left-color: var(--error); }
-#run-steps li.system, #run-steps li.result { font-family: var(--mono); font-size: 11px; color: var(--muted); border-left-color: transparent; }
+.steps { list-style: none; margin: 0; padding: 0 18px 18px; counter-reset: step; }
+.steps li { position: relative; padding: 7px 10px; margin-bottom: 4px; white-space: pre-wrap; font-size: 12.5px; color: var(--body); overflow-wrap: anywhere; border-left: 2px solid var(--line); }
+.steps li.text { color: var(--ink); border-left-color: var(--teal); }
+.steps li.tool { font-family: var(--mono); font-size: 11.5px; color: var(--cyan); background: rgba(var(--cyan-rgb), .05); border-left-color: var(--cyan); }
+.steps li.tool-result { font-family: var(--mono); font-size: 11.5px; color: var(--muted); max-height: 170px; overflow: auto; }
+.steps li.tool-error, .steps li.stderr { font-family: var(--mono); font-size: 11.5px; color: var(--error); border-left-color: var(--error); }
+.steps li.system, .steps li.result { font-family: var(--mono); font-size: 11px; color: var(--muted); border-left-color: transparent; }
+.steps li.user { color: var(--ink); background: rgba(var(--teal-rgb), .06); border-left-color: var(--action); }
+
+/* ---- Job assistant ---- */
+#assist-dialog[open] { display: flex; flex-direction: column; }
+#assist-steps { padding-top: 14px; flex: 1; overflow: auto; min-height: 80px; }
+#assist-steps:empty::before { content: 'Describe what the job should check, how often, and what is worth reporting.'; color: var(--muted); font-size: 12.5px; }
+#assist-draft { margin: 0 18px 12px; border: 1px solid var(--line-hi); }
+.draft-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); background: var(--panel-hi); border-bottom: 1px solid var(--line); }
+#assist-draft-error .error-box { margin: 8px 10px 0; }
+.diff { margin: 0; padding: 10px; max-height: 38vh; overflow: auto; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff span { display: block; min-height: 1.5em; }
+.diff .dadd { color: var(--teal); background: rgba(var(--teal-rgb), .08); }
+.diff .ddel { color: var(--error); background: rgba(var(--red-rgb), .08); }
+.assist-form { display: flex; gap: 10px; align-items: flex-end; padding: 12px 18px; border-top: 1px solid var(--line-hi); background: var(--panel-hi); }
+.assist-form textarea {
+  flex: 1; resize: vertical; font: inherit; font-size: 13px; color: var(--ink); padding: 8px 10px;
+  background: var(--void); border: 1px solid var(--line-hi); outline: none;
+}
+.assist-form textarea:focus { border-color: var(--cyan); box-shadow: var(--glow); }
+.job-head button[data-edit-ai] { margin-right: 4px; }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: var(--void); }

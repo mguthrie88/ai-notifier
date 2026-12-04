@@ -4,7 +4,7 @@ import YAML from 'yaml';
 import { Cron } from 'croner';
 import { expandHome, WORK_DIR } from './config.js';
 
-const ID_RE = /^[a-z0-9][a-z0-9_-]*$/i;
+export const ID_RE = /^[a-z0-9][a-z0-9_-]*$/i;
 
 export function parseJobFile(file, text) {
   const id = path.basename(file, '.md');

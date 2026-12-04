@@ -8,6 +8,7 @@ import { loadJobs, nextRunAt } from './jobs.js';
 import { Scheduler } from './scheduler.js';
 import { Runner } from './runner.js';
 import { readTranscript } from './transcript.js';
+import { assist, readJobSource, saveJob } from './assistant.js';
 
 ensureDirs();
 const store = openDb(DB_PATH);
@@ -133,6 +134,11 @@ async function handleApi(req, res, url) {
     return send(res, 200, store.listFindings({ status, jobId: url.searchParams.get('job') || undefined }));
   }
 
+  if (req.method === 'GET' && (match = m(/^\/api\/jobs\/([^/]+)\/source$/))) {
+    const content = readJobSource(decodeURIComponent(match[1]));
+    return content == null ? send(res, 404, { error: 'not found' }) : send(res, 200, { content });
+  }
+
   if (req.method === 'GET' && pathname === '/api/runs') {
     return send(res, 200, store.listRuns(url.searchParams.get('job') || undefined));
   }
@@ -179,6 +185,29 @@ async function handleApi(req, res, url) {
   if ((match = m(/^\/api\/jobs\/([^/]+)\/run$/))) {
     const r = runJob(decodeURIComponent(match[1]), 'manual');
     return send(res, r.error ? 404 : 200, r);
+  }
+
+  // Streams NDJSON: {type:'step'} lines while Claude works, then one {type:'done'}.
+  if (pathname === '/api/assist') {
+    if (typeof body.prompt !== 'string' || !body.prompt.trim()) return send(res, 400, { error: 'prompt required' });
+    if (body.sessionId != null && !/^[0-9a-f-]{36}$/i.test(body.sessionId)) return send(res, 400, { error: 'bad sessionId' });
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+    const ac = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) ac.abort(); });
+    const out = await assist({
+      prompt: body.prompt, jobId: body.jobId || null, sessionId: body.sessionId || null, jobs, signal: ac.signal,
+      onStep: step => res.write(JSON.stringify({ type: 'step', step }) + '\n'),
+    });
+    log(`[assist] ${body.jobId || 'new job'}: ${out.error ? 'error' : out.draft ? `draft ${out.draft.id}` : 'reply'}`);
+    return res.end(JSON.stringify({ type: 'done', ...out }) + '\n');
+  }
+
+  if (pathname === '/api/jobs/save') {
+    const r = saveJob(body);
+    if (r.error) return send(res, r.status, { error: r.error });
+    log(`[jobs] saved ${r.file}`);
+    reloadJobs();
+    return send(res, 200, { ok: true });
   }
 
   if (pathname === '/api/reload') {
