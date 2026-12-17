@@ -43,6 +43,8 @@ effort: medium               # optional
 permission_mode: auto        # auto (default) | acceptEdits | dontAsk | plan | bypassPermissions
 allowed_tools:               # pre-approved tools; anything that would prompt is denied
   - Bash(gh search prs *)
+tools: [Task, WebSearch, WebFetch, Read]  # optional; only these built-in tools exist (WebFetch runs in a subagent, so list Task with it)
+isolated: true               # skip your MCP servers, claude.ai connectors, plugins, hooks, CLAUDE.md and skills
 add_dirs: [~/code]           # extra directories Claude may access
 cwd: ~/code/some-repo        # default ~/.ai-notifier/work/<id>
 timeout_minutes: 20

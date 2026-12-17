@@ -28,6 +28,8 @@ Frontmatter fields, all optional:
 - effort: low, medium, high, xhigh or max
 - permission_mode: default auto
 - allowed_tools: list of permission rules to pre-allow, e.g. "Bash(gh pr list:*)"
+- tools: list of the only built-in tools the run gets, e.g. [Task, WebSearch, WebFetch, Read]; WebFetch runs in a subagent, so list Task with it
+- isolated: true skips the user's MCP servers, claude.ai connectors, plugins, hooks, CLAUDE.md and skills, which cuts each turn's context; leave it off when the job needs a connector or skill
 - add_dirs: extra directories the run may use
 - cwd: working directory (default ~/.ai-notifier/work/<id>)
 - timeout_minutes: default 20

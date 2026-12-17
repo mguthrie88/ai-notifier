@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseJobFile } from '../src/jobs.js';
+import { buildArgs } from '../src/runner.js';
 import { openDb } from '../src/db.js';
 import { Scheduler, latestDue } from '../src/scheduler.js';
 
@@ -20,6 +21,18 @@ test('parseJobFile reads frontmatter and prompt', () => {
   assert.deepEqual(j.allowedTools, ['Read', 'Bash(ls *)']);
   assert.equal(j.permissionMode, 'auto');
   assert.equal(j.catchupHours, 6);
+  assert.equal(j.tools, null);
+  assert.equal(j.isolated, false);
+  assert.ok(!buildArgs(j, {}).some(a => ['--tools', '--strict-mcp-config', '--setting-sources'].includes(a)));
+});
+
+test('isolated jobs with a tool list get the trimming flags', () => {
+  const j = parseJobFile('/x/lean.md', JOB.replace('---\nDo', 'tools: [Task, WebSearch, Read]\nisolated: true\n---\nDo'));
+  assert.deepEqual(j.tools, ['Task', 'WebSearch', 'Read']);
+  const args = buildArgs(j, {});
+  assert.equal(args[args.indexOf('--tools') + 1], 'Task,WebSearch,Read');
+  assert.equal(args[args.indexOf('--setting-sources') + 1], 'project,local');
+  assert.ok(args.includes('--strict-mcp-config') && args.includes('--disable-slash-commands'));
 });
 
 test('parseJobFile rejects bad input', () => {

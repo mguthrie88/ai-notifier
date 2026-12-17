@@ -44,6 +44,9 @@ export function buildArgs(job, mcpConfig) {
   if (job.model) args.push('--model', job.model);
   if (job.effort) args.push('--effort', job.effort);
   if (job.maxBudgetUsd != null) args.push('--max-budget-usd', String(job.maxBudgetUsd));
+  if (job.tools) args.push('--tools', job.tools.join(','));
+  // Skip the user's MCP servers, connectors, plugins, hooks, CLAUDE.md and skills: they cost context on every turn.
+  if (job.isolated) args.push('--strict-mcp-config', '--setting-sources', 'project,local', '--disable-slash-commands');
   for (const d of job.addDirs) args.push('--add-dir', d);
   return args;
 }
@@ -74,7 +77,9 @@ export class Runner {
       },
     };
 
-    const child = spawn(CLAUDE_BIN, buildArgs(job, mcpConfig), { cwd: job.cwd, env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    // A run is one short burst of calls, so 5-minute cache writes are cheaper than the default 1-hour ones.
+    const env = { ...childEnv(), FORCE_PROMPT_CACHING_5M: '1' };
+    const child = spawn(CLAUDE_BIN, buildArgs(job, mcpConfig), { cwd: job.cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     this.active.set(job.id, { runId, child });
     this.onEvent({ type: 'run-started', jobId: job.id, runId, trigger });
 

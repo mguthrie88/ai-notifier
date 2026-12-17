@@ -28,6 +28,8 @@ export function parseJobFile(file, text) {
     effort: meta.effort || null,
     permissionMode: meta.permission_mode || 'auto',
     allowedTools: toList(meta.allowed_tools),
+    tools: meta.tools == null ? null : toList(meta.tools),
+    isolated: meta.isolated === true,
     addDirs: toList(meta.add_dirs).map(expandHome),
     timeoutMinutes: Number(meta.timeout_minutes || 20),
     maxBudgetUsd: meta.max_budget_usd != null ? Number(meta.max_budget_usd) : null,
